@@ -275,7 +275,8 @@ def train(args, logger):
         collate_fn=data_collator,
         num_workers=args.dataloader_num_workers,
         pin_memory=True,
-        persistent_workers=True
+        persistent_workers=True,
+        drop_last=True
     )
     sample_dataloader = torch.utils.data.DataLoader(
         sample_dataset,
@@ -284,7 +285,8 @@ def train(args, logger):
         collate_fn=data_collator,
         num_workers=args.dataloader_num_workers,
         pin_memory=True,
-        persistent_workers=True
+        persistent_workers=True,
+        drop_last=True
     )
     
     # Scheduler and math around the number of training steps.
@@ -394,7 +396,9 @@ def train(args, logger):
     for epoch in range(first_epoch, args.num_train_epochs):
 
         rdt.train()
-        
+        epoch_loss = 0
+        num_batches = 0
+
         # Set the progress_bar to correct position
         if args.resume_from_checkpoint and epoch == first_epoch:
             progress_bar.update(resume_step // args.gradient_accumulation_steps)
@@ -408,6 +412,8 @@ def train(args, logger):
                 states = states[:, -1:, :]
                 actions = batch["actions"].to(dtype=weight_dtype)
                 state_elem_mask = batch["state_elem_mask"].to(dtype=weight_dtype)
+                # print("state_elem_mask.shape:", state_elem_mask.shape)
+                # print("state_elem_mask.sum(dim=-1):", state_elem_mask.sum(dim=-1))
                 ctrl_freqs = batch["ctrl_freqs"]
                     
                 with torch.no_grad():
@@ -433,7 +439,8 @@ def train(args, logger):
                     action_mask=state_elem_mask,
                     ctrl_freqs=ctrl_freqs
                 )
-
+                epoch_loss += loss.detach().item()
+                num_batches += 1
                 accelerator.backward(loss)
                 if accelerator.sync_gradients:
                     params_to_clip = rdt.parameters()
@@ -473,12 +480,14 @@ def train(args, logger):
 
             logs = {"loss": loss.detach().item(), "lr": lr_scheduler.get_last_lr()[0]}
             progress_bar.set_postfix(**logs)
-            logs.update(loss_for_log)
+            # logs.update(loss_for_log)
             # logger.info(logs)
-            accelerator.log(logs, step=global_step)
+            # accelerator.log(logs, step=global_step)
 
             if global_step >= args.max_train_steps:
                 break
+        avg_loss = epoch_loss / num_batches
+        logger.info(f"Epoch {epoch} average loss: {avg_loss}")
 
     # Create the pipeline using using the trained modules and save it.
     accelerator.wait_for_everyone()

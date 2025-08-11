@@ -5,6 +5,7 @@ in `pretrain_datasets.json` or `pretrain_datasets.json`.
 
 import json
 import argparse
+import os
 
 import numpy as np
 from tqdm import tqdm
@@ -82,6 +83,7 @@ if __name__ == "__main__":
     dataset_name = vla_dataset.get_dataset_name()
     
     try:
+        os.makedirs(os.path.dirname(args.save_path), exist_ok=True)
         with open(args.save_path, 'r') as f:
             results = json.load(f)
     except FileNotFoundError:

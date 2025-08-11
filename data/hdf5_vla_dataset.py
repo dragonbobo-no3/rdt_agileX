@@ -18,9 +18,9 @@ class HDF5VLADataset:
     def __init__(self) -> None:
         # [Modify] The path to the HDF5 dataset directory
         # Each HDF5 file contains one episode
-        HDF5_DIR = "data/datasets/agilex/rdt_data/"
-        self.DATASET_NAME = "agilex"
-        
+        HDF5_DIR = "data/datasets/my_cool_dataset/hdf5_test"
+        self.DATASET_NAME = "my_cool_dataset"
+
         self.file_paths = []
         for root, _, files in os.walk(HDF5_DIR):
             for filename in fnmatch.filter(files, '*.hdf5'):
@@ -154,13 +154,13 @@ class HDF5VLADataset:
                 "step_id": step_id,
                 "instruction": instruction
             }
-            
+            bias = 180 * 1000 / np.pi
             # Rescale gripper to [0, 1]
             qpos = qpos / np.array(
-               [[1, 1, 1, 1, 1, 1, 4.7908, 1, 1, 1, 1, 1, 1, 4.7888]] 
+               [[bias, bias, bias, bias, bias, bias, 80000]] 
             )
             target_qpos = f['action'][step_id:step_id+self.CHUNK_SIZE] / np.array(
-               [[1, 1, 1, 1, 1, 1, 11.8997, 1, 1, 1, 1, 1, 1, 13.9231]] 
+               [[bias, bias, bias, bias, bias, bias, 80000]] 
             )
             
             # Parse the state and action
@@ -181,10 +181,6 @@ class HDF5VLADataset:
                 # Target indices corresponding to your state space
                 # In this example: 6 joints + 1 gripper for each arm
                 UNI_STATE_INDICES = [
-                    STATE_VEC_IDX_MAPPING[f"left_arm_joint_{i}_pos"] for i in range(6)
-                ] + [
-                    STATE_VEC_IDX_MAPPING["left_gripper_open"]
-                ] + [
                     STATE_VEC_IDX_MAPPING[f"right_arm_joint_{i}_pos"] for i in range(6)
                 ] + [
                     STATE_VEC_IDX_MAPPING["right_gripper_open"]
@@ -280,11 +276,12 @@ class HDF5VLADataset:
                 raise ValueError("Found no qpos that exceeds the threshold.")
             
             # Rescale gripper to [0, 1]
+            bias = 180 * 1000 / np.pi
             qpos = qpos / np.array(
-               [[1, 1, 1, 1, 1, 1, 4.7908, 1, 1, 1, 1, 1, 1, 4.7888]] 
+               [[bias, bias, bias, bias, bias, bias, 80000]] 
             )
             target_qpos = f['action'][:] / np.array(
-               [[1, 1, 1, 1, 1, 1, 11.8997, 1, 1, 1, 1, 1, 1, 13.9231]] 
+               [[bias, bias, bias, bias, bias, bias, 80000]] 
             )
             
             # Parse the state and action
@@ -296,10 +293,6 @@ class HDF5VLADataset:
                 # Target indices corresponding to your state space
                 # In this example: 6 joints + 1 gripper for each arm
                 UNI_STATE_INDICES = [
-                    STATE_VEC_IDX_MAPPING[f"left_arm_joint_{i}_pos"] for i in range(6)
-                ] + [
-                    STATE_VEC_IDX_MAPPING["left_gripper_open"]
-                ] + [
                     STATE_VEC_IDX_MAPPING[f"right_arm_joint_{i}_pos"] for i in range(6)
                 ] + [
                     STATE_VEC_IDX_MAPPING["right_gripper_open"]
@@ -314,6 +307,68 @@ class HDF5VLADataset:
             return True, {
                 "state": state,
                 "action": action
+            }
+        
+    def parse_hdf5_file_full(self, file_path):
+        with h5py.File(file_path, 'r') as f:
+            qpos = f['observations']['qpos'][:]
+            actions = f['action'][:]
+            num_steps = qpos.shape[0]
+            # [Optional] We drop too-short episode
+            if num_steps < 128:
+                return False, None
+            
+            # [Optional] We skip the first few still steps
+            EPS = 1e-2
+            # Get the idx of the first qpos whose delta exceeds the threshold
+            qpos_delta = np.abs(qpos - qpos[0:1])
+            indices = np.where(np.any(qpos_delta > EPS, axis=1))[0]
+            if len(indices) > 0:
+                first_idx = indices[0]
+            else:
+                raise ValueError("Found no qpos that exceeds the threshold.")
+            
+            # Rescale gripper to [0, 1]
+            bias = 180 * 1000 / np.pi
+            qpos = qpos / np.array(
+               [[bias, bias, bias, bias, bias, bias, 80000]] 
+            )
+            target_qpos = f['action'][:] / np.array(
+               [[bias, bias, bias, bias, bias, bias, 80000]] 
+            )
+            
+            # Parse the state and action
+            state = qpos[first_idx-1:]
+            action = target_qpos[first_idx-1:]
+            
+            # Fill the state/action into the unified vector
+            def fill_in_state(values):
+                # Target indices corresponding to your state space
+                # In this example: 6 joints + 1 gripper for each arm
+                UNI_STATE_INDICES = [
+                    STATE_VEC_IDX_MAPPING[f"right_arm_joint_{i}_pos"] for i in range(6)
+                ] + [
+                    STATE_VEC_IDX_MAPPING["right_gripper_open"]
+                ]
+                uni_vec = np.zeros(values.shape[:-1] + (self.STATE_DIM,))
+                uni_vec[..., UNI_STATE_INDICES] = values
+                return uni_vec
+            state = fill_in_state(state)
+            action = fill_in_state(action)
+            # 处理所有图片
+            cam_high = [cv2.imdecode(np.frombuffer(img, np.uint8), cv2.IMREAD_COLOR)
+                        for img in f['observations']['images']['cam_high'][:]]
+            cam_left_wrist = [cv2.imdecode(np.frombuffer(img, np.uint8), cv2.IMREAD_COLOR)
+                            for img in f['observations']['images']['cam_left_wrist'][:]]
+            cam_right_wrist = [cv2.imdecode(np.frombuffer(img, np.uint8), cv2.IMREAD_COLOR)
+                            for img in f['observations']['images']['cam_right_wrist'][:]]
+            # 返回所有轨迹和图片
+            return {
+                "state": state,      # (T, STATE_DIM)
+                "action": action,    # (T, STATE_DIM)
+                "cam_high": cam_high,  # list of images
+                "cam_left_wrist": cam_left_wrist,
+                "cam_right_wrist": cam_right_wrist,
             }
 
 if __name__ == "__main__":

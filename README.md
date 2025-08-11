@@ -148,11 +148,11 @@ If your fine-tuning dataset is in the [Open X-Embodiment](https://robotics-trans
 
    ```bash
       deepspeed --hostfile=hostfile.txt main.py \
-         --deepspeed="./configs/zero2.json" \   # If you want to use DeepSpeed, which is strongly recommended
-         --pretrained_model_name_or_path=<MODEL ID | DIRECTORY OF MODEL WEIGHTS | PATH TO MODEL CHECKPOINT> \
-         --pretrained_text_encoder_name_or_path=<MODEL ID | PATH TO MODEL DIRECTORY > \   # e.g., google/t5-v1_1-xxl
-         --pretrained_vision_encoder_name_or_path=<MODEL ID | PATH TO MODEL DIRECTORY> \  # e.g., google/siglip-so400m-patch14-384
-         --output_dir=<DIRECTORY to SAVE CHECKPOINTS> \ # e.g., checkpoints/rdt-1b-agilex
+         --deepspeed="/home/agx/jedata/hdf5_test/config/dataset_stat.json" \   # If you want to use DeepSpeed, which is strongly recommended
+         --pretrained_model_name_or_path="/home/agx/rdt_source/rdt_1b" \
+         --pretrained_text_encoder_name_or_path="google/t5-v1_1-xxl" \   # e.g., google/t5-v1_1-xxl
+         --pretrained_vision_encoder_name_or_path="google/siglip-so400m-patch14-384" \  # e.g., google/siglip-so400m-patch14-384
+         --output_dir="checkpoints/rdt-1b-agilex" \ # e.g., checkpoints/rdt-1b-agilex
          --train_batch_size=32 \
          --sample_batch_size=64 \   # batch size for diffusion sampling in validation 
          --max_train_steps=200000 \
@@ -167,8 +167,30 @@ If your fine-tuning dataset is in the [Open X-Embodiment](https://robotics-trans
          --dataset_type="finetune" \
          --state_noise_snr=40 \  # If you want to add noise to the state
          --load_from_hdf5 \   # If you use HDF5 to store your data
-         --report_to=wandb
+         --report_to=tensorboard
    ```
+      deepspeed --hostfile=hostfile.txt main.py \
+         --deepspeed="configs/zero2.json" \
+         --pretrained_model_name_or_path="/home/agx/rdt_source/rdt_1b" \
+         --pretrained_text_encoder_name_or_path="google/t5-v1_1-xxl" \
+         --pretrained_vision_encoder_name_or_path="google/siglip-so400m-patch14-384" \
+         --output_dir="checkpoints/rdt-1b-agilex" \
+         --train_batch_size=32 \
+         --sample_batch_size=64 \
+         --max_train_steps=200000 \
+         --checkpointing_period=1000 \
+         --sample_period=500 \
+         --checkpoints_total_limit=40 \
+         --lr_scheduler="constant" \
+         --learning_rate=1e-4 \
+         --mixed_precision="bf16" \
+         --dataloader_num_workers=8 \
+         --image_aug \
+         --dataset_type="finetune" \
+         --state_noise_snr=40 \
+         --load_from_hdf5 \
+         --report_to=tensorboard
+
 
    **IMPORTANT**: If you have already chosen to precompute the language embeddings, please specify `--precomp_lang_embed` in the `finetune.sh`.
 
